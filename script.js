@@ -2,6 +2,52 @@ document.addEventListener('DOMContentLoaded', () => {
     const canvas = document.getElementById('game-canvas');
     const ctx = canvas.getContext('2d');
 
+    // Asset Management
+    const assets = {};
+    const assetSources = {
+        background: 'assets/background.png',
+        player1: 'assets/player1.png',
+        player2: 'assets/player2.png',
+        ball: 'assets/ball.png',
+        hoop: 'assets/hoop.png',
+        shoot: 'assets/shoot.wav',
+        score: 'assets/score.wav',
+        bounce: 'assets/bounce.wav'
+    };
+
+    function loadAssets(callback) {
+        let loaded = 0;
+        const keys = Object.keys(assetSources);
+        keys.forEach(key => {
+            const source = assetSources[key];
+            if (source.endsWith('.png')) {
+                const img = new Image();
+                assets[key] = img;
+                img.onload = () => {
+                    loaded++;
+                    if (loaded === keys.length) callback();
+                };
+                img.onerror = () => {
+                    console.error(`Error loading image: ${source}`);
+                    // Handle error, maybe show a placeholder
+                };
+                img.src = source;
+            } else if (source.endsWith('.wav')) {
+                const audio = new Audio();
+                assets[key] = audio;
+                audio.oncanplaythrough = () => {
+                    loaded++;
+                    if (loaded === keys.length) callback();
+                };
+                 audio.onerror = () => {
+                    console.error(`Error loading audio: ${source}`);
+                    // Handle error
+                };
+                audio.src = source;
+            }
+        });
+    }
+
     // UI Elements
     const player1ScoreEl = document.getElementById('player1-score');
     const player2ScoreEl = document.getElementById('player2-score');
@@ -30,7 +76,23 @@ document.addEventListener('DOMContentLoaded', () => {
     const hoop = { x: 700, y: 250, width: 80, height: 10, rimHeight: 20 };
     const backboard = { x: hoop.x + hoop.width - 10, y: hoop.y - 100, width: 10, height: 120 };
     let ball = { x: 0, y: 0, radius: 10, vx: 0, vy: 0, gravity: 0.5 };
-    const player = { x: 100, y: canvas.height - 60, width: 40, height: 60 };
+    let scale = 1;
+    const originalWidth = 800;
+    const originalHeight = 600;
+
+    const player = { x: 100, y: originalHeight - 60, width: 40, height: 60 };
+
+    function resizeCanvas() {
+        const container = document.getElementById('game-container');
+        const newWidth = container.clientWidth > originalWidth ? originalWidth : container.clientWidth;
+        scale = newWidth / originalWidth;
+
+        canvas.width = newWidth;
+        canvas.height = newWidth * (originalHeight / originalWidth);
+
+        ctx.setTransform(scale, 0, 0, scale, 0, 0); // Apply scaling to all drawing operations
+    }
+
 
     function resetBall() {
         gameState.currentPositionIndex = Math.floor(Math.random() * gameState.shootingPositions.length);
@@ -43,34 +105,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- Drawing Functions ---
     function drawCourt() {
-        ctx.fillStyle = '#6B4F3B'; // Wooden floor color
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(assets.background, 0, 0, canvas.width, canvas.height);
     }
 
     function drawPlayer() {
-        ctx.fillStyle = gameState.currentPlayer === 1 ? '#FF0000' : '#0000FF'; // Red for P1, Blue for P2
-        ctx.fillRect(player.x, player.y, player.width, player.height);
+        const playerAsset = gameState.currentPlayer === 1 ? assets.player1 : assets.player2;
+        ctx.drawImage(playerAsset, player.x, player.y, player.width, player.height);
     }
 
     function drawHoop() {
-        // Backboard
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(backboard.x, backboard.y, backboard.width, backboard.height);
-        // Rim
-        ctx.strokeStyle = '#FF8C00';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.moveTo(hoop.x, hoop.y + hoop.height / 2);
-        ctx.lineTo(hoop.x + hoop.width, hoop.y + hoop.height / 2);
-        ctx.stroke();
+        ctx.drawImage(assets.hoop, hoop.x, hoop.y - 100, hoop.width + 10, backboard.height + 20); // Draw a combined hoop/backboard sprite
     }
 
     function drawBall() {
-        ctx.fillStyle = '#FF8C00';
-        ctx.beginPath();
-        ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.closePath();
+        ctx.drawImage(assets.ball, ball.x - ball.radius, ball.y - ball.radius, ball.radius * 2, ball.radius * 2);
     }
 
     // --- Game Logic ---
@@ -88,14 +136,21 @@ document.addEventListener('DOMContentLoaded', () => {
         shotMeterFill.style.width = '0px';
         shotMeterFill.style.height = '0px';
 
+        const distance = hoop.x - ball.x;
+        // Slower meter for closer shots, faster for farther shots
+        const meterSpeed = 10 + (distance / canvas.width) * 10; // Base speed + distance modifier
+
         gameState.shotMeterInterval = setInterval(() => {
             if (gameState.shotPower < 100) {
-                gameState.shotPower += 2;
+                gameState.shotPower += 1; // Increment power
                 const size = gameState.shotPower;
                 shotMeterFill.style.width = `${size}px`;
                 shotMeterFill.style.height = `${size}px`;
+            } else {
+                // Reset if it reaches 100%
+                gameState.shotPower = 0;
             }
-        }, 10);
+        }, 20 - meterSpeed); // Interval duration depends on speed
     }
 
     function releaseShot() {
@@ -104,16 +159,27 @@ document.addEventListener('DOMContentLoaded', () => {
         gameState.isShooting = false;
         gameState.isAnimating = true;
 
-        // Calculate trajectory based on power and distance
-        const accuracy = gameState.shotPower;
+        assets.shoot.currentTime = 0;
+        assets.shoot.play();
+
+        // Calculate accuracy based on how close shotPower is to 90%
+        const targetPower = 90;
+        const missFactor = Math.abs(gameState.shotPower - targetPower); // 0 is perfect, higher is worse
+
         const distance = hoop.x - ball.x;
 
-        // This is a simplified physics calculation
-        const perfectShotPower = 95; // Target power for a good shot
-        const powerDifference = Math.abs(accuracy - perfectShotPower);
+        // If the shot is within a certain tolerance, it's a success
+        const isSuccessful = missFactor < 10; // e.g., power must be between 80 and 100
 
-        ball.vx = distance / 45; // Horizontal speed
-        ball.vy = -18 + (powerDifference * 0.2); // Initial vertical speed (higher is worse)
+        ball.vx = distance / 45;
+
+        if (isSuccessful) {
+             // Successful shots have a consistent, good trajectory
+             ball.vy = -18;
+        } else {
+            // Unsuccessful shots are penalized based on how far off they were
+            ball.vy = -16 + (missFactor * 0.3); // Higher missFactor = weaker vertical shot
+        }
 
         animateShot();
     }
@@ -127,12 +193,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const scored = ball.x > hoop.x && ball.x < hoop.x + hoop.width && ball.y > hoop.y && ball.y < hoop.y + 10 && ball.vy > 0;
 
         if (scored) {
+            assets.score.currentTime = 0;
+            assets.score.play();
             gameState.scores[`player${gameState.currentPlayer}`] += 2; // Award points
             endTurn();
             return;
         }
 
         if (ball.y > canvas.height || ball.x > canvas.width) {
+            assets.bounce.currentTime = 0;
+            assets.bounce.play();
             endTurn();
             return;
         }
@@ -192,7 +262,12 @@ document.addEventListener('DOMContentLoaded', () => {
     function gameLoop() {
         if (gameState.gameOver) return;
 
+        // Clear using original dimensions before transform is applied
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.restore();
+
         drawCourt();
         drawPlayer();
         drawHoop();
@@ -204,6 +279,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // --- Event Listeners ---
+    window.addEventListener('resize', resizeCanvas);
     window.addEventListener('keydown', (e) => {
         if (e.code === 'Space') {
             startShotMeter();
@@ -219,5 +295,8 @@ document.addEventListener('DOMContentLoaded', () => {
     restartButton.addEventListener('click', restartGame);
 
     // --- Initialize Game ---
-    restartGame();
+    loadAssets(() => {
+        resizeCanvas();
+        restartGame();
+    });
 });
