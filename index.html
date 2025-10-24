@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel Basketball</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="game-canvas" width="800" height="600"></canvas>
+        <div id="ui-container">
+            <div id="scoreboard">
+                <h2>Wyniki</h2>
+                <p>Gracz 1: <span id="player1-score">0</span></p>
+                <p>Gracz 2: <span id="player2-score">0</span></p>
+            </div>
+            <div id="turn-indicator">
+                <p>Tura: <span id="current-player">Gracz 1</span></p>
+                <p>Rzut: <span id="current-throw">1</span>/6</p>
+            </div>
+            <div id="shot-meter-container">
+                <div id="shot-meter-circle">
+                    <div id="shot-meter-fill"></div>
+                </div>
+            </div>
+            <div id="winner-message" class="hidden">
+                <h2>Koniec gry!</h2>
+                <p><span id="winner-text"></span></p>
+                <button id="restart-button">Zagraj ponownie</button>
+            </div>
+        </div>
+    </div>
+    <script src="script.js"></script>
+</body>
+</html>
